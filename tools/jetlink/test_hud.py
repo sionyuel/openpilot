@@ -51,3 +51,34 @@ def test_publisher_does_not_replay_stale_or_duplicate_snapshots(tmp_path, monkey
   assert publisher.packet() is None
   publisher.path.write_bytes(p.HEADER.pack(9.99) + b'x' * (96 * 1024 + 1))
   assert publisher.packet() is None
+
+
+def test_vehicle_model_setting_reaches_the_jetson_renderer(monkeypatch):
+  # Vehicle Params -> published snapshot -> Jetson DisplayParams -> the cluster's own setting reader.
+  import hud
+  import hud_signal
+  from openpilot.common import indicator_display, jetlink_status
+  from openpilot.common import params as params_module
+  sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'openpilot/selfdrive/carrot/cluster'))
+  from main import ClusterVehicleModelModeParamReader
+
+  assert 'ClusterHudVehicleModels' in p.PARAMS
+  monkeypatch.setattr(jetlink_status, 'badge', lambda: None)
+  monkeypatch.setattr(hud_signal, 'signal_packet', lambda now: None)
+  monkeypatch.setattr(indicator_display, 'current', lambda: None)
+  vehicle = {}
+  builder = object.__new__(p.SnapshotBuilder)
+  builder.__dict__.update(
+    sm=SimpleNamespace(update=lambda _: None, updated=dict.fromkeys(p.SERVICES, False), recv_time={}, logMonoTime={},
+                       valid={}, alive={}),
+    params=SimpleNamespace(get=vehicle.get), cached={}, settings={}, next_params=0., next_send=0.,
+    host_release=None, camera=None, nav_map=None, network=SimpleNamespace(address=lambda: None))
+  monkeypatch.setattr(builder, 'camera_previews', lambda: {})
+  monkeypatch.setattr(params_module, 'Params', hud.DisplayParams)
+
+  for stored, expected in ((0, 0), (1, 1), (0, 0)):
+    vehicle['ClusterHudVehicleModels'] = stored  # INT params come back as int from the vehicle's Params
+    builder.next_params = builder.next_send = 0.
+    record = json.loads(builder.packet())
+    monkeypatch.setattr(hud, 'read_snapshot', lambda record=record: (0., record))
+    assert ClusterVehicleModelModeParamReader().read() == expected

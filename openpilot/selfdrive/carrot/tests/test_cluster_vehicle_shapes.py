@@ -181,3 +181,89 @@ def test_car_model_keeps_warning_colours(monkeypatch, changes, source_colors, pa
     assert uniforms == [pytest.approx([c / 255.0 for c in expected_paint[:3]] + [1.0])]
   assert len(draws) == 1
   assert (draws[0].r, draws[0].g, draws[0].b) == tuple(expected_tint[:3])
+
+
+@pytest.mark.parametrize("camera_view_mode", [2, 3, 4])
+def test_camera_views_keep_projected_frames_with_models_on(monkeypatch, camera_view_mode):
+  # Scope: car models are a 3D-view feature. Road / wide / auto camera views draw frames over the real
+  # video, and a model there would hide the real car, so they must not reach the model dispatcher.
+  import cluster_renderer as module
+
+  renderer = object.__new__(ClusterUiRenderer)
+  vehicles = (car_box(primary=True), car_box(source="cornerRadar"))
+  scene = SimpleNamespace(vehicles=vehicles, highlight_lanes=(), road_edges=(), lane_markings=(), planned_path=(),
+                          radar_points=(), scene_shift_x_m=0.0)
+  projection = SimpleNamespace(dest=SimpleNamespace(x=0.0, y=0.0, width=100.0, height=100.0))
+  calls = []
+  for name in ("_close_live_road_camera", "_draw_camera_background", "_profile_add"):
+    monkeypatch.setattr(renderer, name, lambda *a, **k: None)
+  monkeypatch.setattr(renderer, "_turn_signal_lights", lambda state: (False, False))
+  monkeypatch.setattr(renderer, "_highlight_lane_lit", lambda *a: False)
+  monkeypatch.setattr(renderer, "_scene_for_state", lambda *a: scene)
+  monkeypatch.setattr(renderer, "_current_theme", lambda: SimpleNamespace(bg=(0, 0, 0, 255)))
+  monkeypatch.setattr(renderer, "_select_camera_overlay_stream", lambda state: False)
+  monkeypatch.setattr(renderer, "_camera_overlay_projection", lambda state: projection)
+  monkeypatch.setattr(renderer, "_profile_start", lambda: 0.0)
+  monkeypatch.setattr(renderer, "_draw_camera_overlay_vehicle", lambda v, *a: calls.append(("frame", v)))
+  monkeypatch.setattr(renderer, "_draw_vehicle_metric_labels", lambda *a: None)
+  monkeypatch.setattr(renderer, "_draw_scene", lambda *a: calls.append(("scene", None)))
+  monkeypatch.setattr(renderer, "_draw_scene_vehicles", lambda *a: calls.append(("models", None)))
+  monkeypatch.setattr(renderer, "_draw_vehicle_car_model", lambda *a: calls.append(("model", None)))
+  for name in ("clear_background", "begin_scissor_mode", "end_scissor_mode"):
+    monkeypatch.setattr(module.rl, name, lambda *a: None)
+  state = replace(standby_state(), vehicle_model_mode=1, camera_view_mode=camera_view_mode)
+  renderer._render_world(state)
+  assert sorted(kind for kind, _ in calls) == ["frame", "frame"]
+
+
+def test_live_setting_change_reaches_frame_state(monkeypatch):
+  # Persisted setting -> real reader in run_demo's poll -> ClusterUiState handed to the renderer.
+  import main as cluster_main
+  from openpilot.common import params as params_module
+
+  store = {"ClusterHudVehicleModels": b"0"}
+
+  class FakeParams:
+    def __init__(self, *a, **k):
+      pass
+
+    def get(self, key, *a, **k):
+      return store.get(key)
+
+    def get_int(self, key, *a, **k):
+      return int(store.get(key) or 0)
+
+    def get_bool(self, key, *a, **k):
+      return store.get(key) == b"1"
+
+  seen = []
+  script = {3: b"1", 6: b"0"}  # frame count after which the stored setting flips
+
+  class FakeRenderer:
+    language, is_metric, screen_mode, panel_layout = "ko", True, 0, 0
+    width, height = 1920, 480
+
+    def __init__(self, *a, **k):
+      pass
+
+    def render_frame(self, state):
+      seen.append(state.vehicle_model_mode)
+      store["ClusterHudVehicleModels"] = script.get(len(seen), store["ClusterHudVehicleModels"])
+      if len(seen) == 9:
+        raise KeyboardInterrupt
+
+    def should_close(self):
+      return False
+
+    def __getattr__(self, name):
+      return lambda *a, **k: None
+
+  monkeypatch.setattr(params_module, "Params", FakeParams)
+  monkeypatch.setattr(cluster_main, "RADAR_PARAM_POLL_SECONDS", 0.0)
+  monkeypatch.setattr(cluster_main, "ClusterUiRenderer", FakeRenderer)
+  monkeypatch.setattr(sys, "argv", ["main.py", "--output", "window", "--input", "random", "--fps", "0", "--duration", "20"])
+  try:
+    cluster_main.main(exit_on_error=False)
+  except KeyboardInterrupt:
+    pass
+  assert seen == [0, 0, 0, 1, 1, 1, 0, 0, 0]

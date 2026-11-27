@@ -705,7 +705,9 @@ leads light blue, comma model leads dark blue, and ADAS corner detections from
 `ClusterHudVehicleModels` `1` draws every non-ego vehicle (radar sources
 included) as the shared generic car model instead of a box or marker, up to six
 per frame (primary and cut-in first, then nearest); the rest keep the mode `0`
-shape. Cut-in, oncoming and crossing colours repaint the model body; with
+shape. It applies to the 3D driving view only: camera views
+(`ClusterHudCameraViewMode` 2/3/4) keep their projected frames, because a model
+drawn over the real video would hide the real car. Cut-in, oncoming and crossing colours repaint the model body; with
 `ClusterHudRadarSourceColor` `1` non-primary models take the source colour. Which
 shape and model each object gets lives in `cluster_vehicle_models.py`.
 Radar samples whose distance and left/right offset are both zero are treated as
