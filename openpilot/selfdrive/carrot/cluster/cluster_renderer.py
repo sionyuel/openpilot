@@ -105,7 +105,7 @@ from cluster_scene import (
     cluster_scene_state_key,
 )
 from cluster_system_monitor import SystemStats, SystemStatsSampler
-from cluster_vehicle_models import VEHICLE_SHAPE_CAR_MODEL, ego_model_name, plan_vehicle_shapes
+from cluster_vehicle_models import VEHICLE_SHAPE_CAR_MODEL, ego_model_name, other_vehicle_model_name, plan_vehicle_shapes
 from cluster_utils import blink_visible, clamp
 
 
@@ -119,6 +119,7 @@ VEHICLE_MODEL_PATH = CLUSTER_DIR / "assets" / "models" / "cybertruck" / "cybertr
 PARK_VEHICLE_MODEL_PATH = CLUSTER_DIR / "assets" / "models" / "ev6" / "ev6_cluster.obj"
 OTHER_VEHICLE_MODELS_DIR = CLUSTER_DIR / "assets" / "models" / "others"
 OTHER_VEHICLE_MODEL_PATH = CLUSTER_DIR / "assets" / "models" / "generic" / "generic_car_cluster.obj"
+CAR_MODEL_PATH = OTHER_VEHICLE_MODEL_PATH.with_name(f"{other_vehicle_model_name()}_cluster.obj")
 TPMS_CAR_ICON_PATH = CLUSTER_DIR / "assets" / "images" / "tpms_toy_car.png"
 SPEED_BG_PATH = SELFDRIVE_DIR / "assets" / "images" / "speed_bg.png"
 TRAFFIC_RED_ICON_PATH = SELFDRIVE_DIR / "assets" / "images" / "traffic_red.png"
@@ -3891,10 +3892,10 @@ class ClusterUiRenderer:
         if self._car_model_load_attempted:
             return
         self._car_model_load_attempted = True
-        if not OTHER_VEHICLE_MODEL_PATH.exists():
+        if not CAR_MODEL_PATH.exists():
             return
         try:
-            mesh = self._load_obj_mesh(OTHER_VEHICLE_MODEL_PATH, park_materials=True)
+            mesh = self._load_obj_mesh(CAR_MODEL_PATH, park_materials=True)
             rl.upload_mesh(rl.ffi.addressof(mesh), False)
             model = rl.load_model_from_mesh(mesh)
             if not rl.is_model_valid(model):
@@ -4221,7 +4222,7 @@ class ClusterUiRenderer:
                     self._draw_radar_point(point)
             self._profile_add("draw_scene.radar_points", profile_stage)
             profile_stage = self._profile_start()
-            self._draw_scene_vehicles(scene.vehicles, vehicle_model_mode)
+            self._draw_scene_vehicles(scene.vehicles, vehicle_model_mode, bool(state.radar_source_color_mode))
             self._profile_add("draw_scene.vehicles", profile_stage)
         finally:
             rl.rl_pop_matrix()
@@ -4527,7 +4528,7 @@ class ClusterUiRenderer:
             self._triangle_strip_point_cache.popitem(last=False)
         return points, point_count
 
-    def _draw_scene_vehicles(self, vehicles, mode: int) -> None:
+    def _draw_scene_vehicles(self, vehicles, mode: int, source_colors: bool = False) -> None:
         if mode == 0:
             for vehicle in vehicles:
                 self._draw_vehicle(vehicle)
@@ -4535,11 +4536,11 @@ class ClusterUiRenderer:
         shapes = plan_vehicle_shapes(vehicles, mode, self._vehicle_model is not None)
         for vehicle, shape in zip(vehicles, shapes):
             if shape == VEHICLE_SHAPE_CAR_MODEL:
-                self._draw_vehicle_car_model(vehicle)
+                self._draw_vehicle_car_model(vehicle, source_colors)
             else:
                 self._draw_vehicle(vehicle)
 
-    def _draw_vehicle_car_model(self, vehicle: VehicleBox) -> None:
+    def _draw_vehicle_car_model(self, vehicle: VehicleBox, source_colors: bool = False) -> None:
         if self._car_model is None:
             self._draw_vehicle(vehicle)
             return
@@ -4553,6 +4554,8 @@ class ClusterUiRenderer:
         warning = None
         if vehicle.cut_in:
             warning = VEHICLE_CUTIN_TINT
+        elif source_colors and not vehicle.primary:
+            warning = body_rgb  # ClusterHudRadarSourceColor=1: the model shows the box's source colour
         elif body_rgb in (tuple(RED), tuple(AMBER)):
             warning = body_rgb  # oncoming / crossing traffic keeps its warning colour
         paint = self._car_model_paint

@@ -64,7 +64,7 @@ def plan_vehicle_shapes(
     def rank(i: int) -> tuple[bool, bool, float]:
         v = vehicles[i]
         distance = v.longitudinal_m if v.longitudinal_m is not None else v.center.y
-        return (not v.primary, not v.cut_in, distance)
+        return (not v.primary, not v.cut_in, abs(distance))  # rear corner radar tracks are negative
 
     for i in sorted(wanted, key=rank)[limit:]:
         v = vehicles[i]

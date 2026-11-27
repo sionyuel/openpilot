@@ -12,7 +12,7 @@ sys.path.insert(0, str(CLUSTER))
 
 from cluster_config import normalize_cluster_vehicle_model_mode
 from cluster_live import standby_state
-from cluster_renderer import OTHER_VEHICLE_MODEL_PATH, ClusterUiRenderer
+from cluster_renderer import CAR_MODEL_PATH, ClusterUiRenderer
 from cluster_vehicle_models import (
   CAR_MODEL_LIMIT, VEHICLE_SHAPE_BOX, VEHICLE_SHAPE_CAR_MODEL, VEHICLE_SHAPE_MARKER, VEHICLE_SHAPE_MODEL,
   ego_model_name, other_vehicle_model_name, plan_vehicle_shapes, vehicle_shape,
@@ -75,6 +75,13 @@ def test_cap_falls_back_to_center_y_without_longitudinal():
   assert shapes[3:] == (VEHICLE_SHAPE_MARKER,) * 5
 
 
+def test_cap_ranks_rear_tracks_by_distance_not_sign():
+  vehicles = [vehicle("cornerRadar", longitudinal_m=-40.0), vehicle("cornerRadar", longitudinal_m=-5.0),
+              vehicle("liveTracks", longitudinal_m=5.0), vehicle("liveTracks", longitudinal_m=30.0)]
+  shapes = plan_vehicle_shapes(vehicles, 1, limit=2)
+  assert shapes == (VEHICLE_SHAPE_MARKER, VEHICLE_SHAPE_CAR_MODEL, VEHICLE_SHAPE_CAR_MODEL, VEHICLE_SHAPE_MARKER)
+
+
 def test_ego_never_counts_against_cap():
   vehicles = [vehicle("")] + [vehicle("liveTracks", longitudinal_m=float(i)) for i in range(6)]
   shapes = plan_vehicle_shapes(vehicles, 1)
@@ -87,8 +94,8 @@ def test_model_names():
   assert ego_model_name("SOMETHING_NEW") == "ev6"
   assert other_vehicle_model_name() == "generic_car"
   assert other_vehicle_model_name("truck") == "generic_car"
-  assert OTHER_VEHICLE_MODEL_PATH.name == "generic_car_cluster.obj"
-  assert OTHER_VEHICLE_MODEL_PATH.is_file()
+  assert CAR_MODEL_PATH.name == "generic_car_cluster.obj"
+  assert CAR_MODEL_PATH.is_file()
 
 
 @pytest.mark.parametrize("value,expected", [(0, 0), (1, 1), ("1", 1), (b"1", 1), ("garbage", 0), (None, 0), (2, 0)])
@@ -101,7 +108,7 @@ def make_renderer(monkeypatch, legacy_model=None):
   renderer._vehicle_model = legacy_model
   calls = []
   monkeypatch.setattr(renderer, "_draw_vehicle", lambda v: calls.append(("legacy", v)))
-  monkeypatch.setattr(renderer, "_draw_vehicle_car_model", lambda v: calls.append(("car", v)))
+  monkeypatch.setattr(renderer, "_draw_vehicle_car_model", lambda v, *_: calls.append(("car", v)))
   return renderer, calls
 
 
@@ -142,17 +149,21 @@ def car_box(**changes):
   return replace(box, **changes)
 
 
-@pytest.mark.parametrize("changes,paint,tint", [
-  ({"cut_in": True, "primary": True}, "cutin", "white"),
-  ({"body_color": (222, 72, 64, 255)}, "red", "white"),
-  ({"body_color": (244, 172, 54, 255)}, "amber", "white"),
-  ({"primary": True}, None, "white"),
-  ({"confidence": 0.3}, None, "ghost"),
+@pytest.mark.parametrize("changes,source_colors,paint,tint", [
+  ({"cut_in": True, "primary": True}, False, "cutin", "white"),
+  ({"body_color": (222, 72, 64, 255)}, False, "red", "white"),
+  ({"body_color": (244, 172, 54, 255)}, False, "amber", "white"),
+  ({"primary": True}, False, None, "white"),
+  ({"confidence": 0.3}, False, None, "ghost"),
+  ({"body_color": (20, 188, 104, 255)}, True, "body", "white"),
+  ({"cut_in": True, "body_color": (20, 188, 104, 255)}, True, "cutin", "white"),
+  ({"primary": True, "body_color": (20, 188, 104, 255)}, True, None, "white"),
 ])
-def test_car_model_keeps_warning_colours(monkeypatch, changes, paint, tint):
+def test_car_model_keeps_warning_colours(monkeypatch, changes, source_colors, paint, tint):
   import cluster_renderer as module
 
-  expected_paint = {"cutin": module.VEHICLE_CUTIN_TINT, "red": module.RED, "amber": module.AMBER}.get(paint)
+  expected_paint = {"cutin": module.VEHICLE_CUTIN_TINT, "red": module.RED, "amber": module.AMBER,
+                    "body": (20, 188, 104)}.get(paint)
   expected_tint = module.CLEAN_GHOST_TINT if tint == "ghost" else module.WHITE
   renderer = object.__new__(ClusterUiRenderer)
   renderer._car_model = object()
@@ -163,7 +174,7 @@ def test_car_model_keeps_warning_colours(monkeypatch, changes, paint, tint):
   monkeypatch.setattr(module.rl, "draw_model_ex", lambda model, pos, axis, yaw, scale, color: draws.append(color))
   monkeypatch.setattr(module.rl, "rl_disable_backface_culling", lambda: None)
   monkeypatch.setattr(module.rl, "rl_enable_backface_culling", lambda: None)
-  renderer._draw_vehicle_car_model(car_box(**changes))
+  renderer._draw_vehicle_car_model(car_box(**changes), source_colors)
   if expected_paint is None:
     assert uniforms == [[0.0, 0.0, 0.0, 0.0]]
   else:
