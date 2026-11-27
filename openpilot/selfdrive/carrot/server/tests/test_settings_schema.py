@@ -606,6 +606,24 @@ def test_external_hud_brightness_and_orientation_use_catalog_controls(settings, 
   assert '{"ClusterHudPanelLayout", {PERSISTENT, INT, "0"}}' in params_keys
 
 
+def test_cluster_vehicle_models_setting_is_registered_in_radar_group(settings, params):
+  by_name = {p["name"]: p for p in params}
+  models = by_name["ClusterHudVehicleModels"]
+  assert (models["min"], models["max"], models["default"], models["unit"]) == (0, 1, 0, 1)
+  assert models["control"] == "select"
+  assert models["options"]["ko"] == ["기본(상자·표식)", "차 모양"]
+  assert models["options"]["en"] == ["Default (boxes / markers)", "Car models"]
+  assert models["options"]["zh"] == ["默认(方块·标记)", "车辆模型"]
+
+  display = next(category for category in settings["menu"] if category["id"] == "DISPLAY")
+  hud = next(group for group in display["groups"] if group["id"] == "DISP_HUD")
+  radar = next(group for group in hud["groups"] if group["id"] == "HUD_RADAR")
+  assert radar["params"][-2:] == ["ClusterHudRadarSourceColor", "ClusterHudVehicleModels"]
+
+  params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  assert '{"ClusterHudVehicleModels", {PERSISTENT, INT, "0"}}' in params_keys
+
+
 def test_cluster_camera_preference_is_in_brightness_and_view(settings, params):
   by_name = {p["name"]: p for p in params}
   camera = by_name["ShowCameraWithCluster"]

@@ -75,6 +75,7 @@ from cluster_config import (
     current_cluster_theme,
     normalize_cluster_screen_mode,
     normalize_cluster_panel_layout,
+    normalize_cluster_vehicle_model_mode,
     normalize_cluster_theme_mode,
 )
 from cluster_models import (
@@ -104,7 +105,7 @@ from cluster_scene import (
     cluster_scene_state_key,
 )
 from cluster_system_monitor import SystemStats, SystemStatsSampler
-from cluster_vehicle_models import ego_model_name
+from cluster_vehicle_models import VEHICLE_SHAPE_CAR_MODEL, ego_model_name, plan_vehicle_shapes
 from cluster_utils import blink_visible, clamp
 
 
@@ -1215,6 +1216,9 @@ class ClusterUiRenderer:
     _other_vehicle_names = ()
     _other_vehicle_paint = ()
     _vehicle_shaders = ()
+    _car_model = None
+    _car_model_paint = None
+    _car_model_load_attempted = False
     _cutin_hold = None
     panel_layout = CLUSTER_PANEL_LAYOUT_DRIVING_LEFT
 
@@ -1697,6 +1701,11 @@ class ClusterUiRenderer:
         self._other_vehicle_models = []
         self._other_vehicle_names = []
         self._other_vehicle_paint = []
+        if self._car_model is not None:
+            rl.unload_model(self._car_model)
+        self._car_model = None
+        self._car_model_paint = None
+        self._car_model_load_attempted = False
         self._vehicle_shaders = []
         self._cutin_hold = None
         self._vehicle_model_load_attempted = False
@@ -2454,6 +2463,8 @@ class ClusterUiRenderer:
 
     def _prepare_trip_report_cache(self, state: ClusterUiState, now: float | None = None) -> None:
         """Refresh the expensive trip-report panel outside the active frame target."""
+        if normalize_cluster_vehicle_model_mode(getattr(state, "vehicle_model_mode", 0)) != 0:
+            self._load_car_model_assets()
         if self._ev6_park_screen_active(state) or self._ev6_reverse_screen_active(state):
             self._load_park_vehicle_models()
             self._prepare_park_model_texture(state)
@@ -3876,6 +3887,33 @@ class ClusterUiRenderer:
             print(f"Other vehicle models loaded: {len(models)}")
         return models
 
+    def _load_car_model_assets(self) -> None:
+        if self._car_model_load_attempted:
+            return
+        self._car_model_load_attempted = True
+        if not OTHER_VEHICLE_MODEL_PATH.exists():
+            return
+        try:
+            mesh = self._load_obj_mesh(OTHER_VEHICLE_MODEL_PATH, park_materials=True)
+            rl.upload_mesh(rl.ffi.addressof(mesh), False)
+            model = rl.load_model_from_mesh(mesh)
+            if not rl.is_model_valid(model):
+                rl.unload_model(model)
+                return
+            shader = self._attach_vehicle_shader(model)
+            if shader is not None:
+                key = rl.ffi.new("float[]", [c / 255.0 for c in OTHER_VEHICLE_PAINT_RGB] + [1.0])
+                rl.set_shader_value(shader, rl.get_shader_location(shader, "paintKey"), key,
+                                    rl.ShaderUniformDataType.SHADER_UNIFORM_VEC4)
+                override_loc = rl.get_shader_location(shader, "paintOverride")
+                if override_loc >= 0:
+                    self._car_model_paint = (shader, override_loc)
+            self._car_model = model
+        except Exception as exc:
+            print(f"Generic car model load failed: {exc}")
+            self._car_model = None
+            self._car_model_paint = None
+
     def _other_model_index(self, vehicle: VehicleBox) -> int:
         key = vehicle.model_key if vehicle.model_key >= 0 else zlib.crc32((vehicle.label or vehicle.source).encode())
         return int(key) % len(self._other_vehicle_models)
@@ -4140,7 +4178,8 @@ class ClusterUiRenderer:
         scene_offset_x = driving_offset_x - view_shift_x
         if abs(scene_offset_x) > 0.001:
             rl.rl_viewport(int(round(scene_offset_x)), 0, self.width, self.height)
-        if clean_ui_enabled() and self._vehicle_shaders:
+        vehicle_model_mode = normalize_cluster_vehicle_model_mode(state.vehicle_model_mode)
+        if (clean_ui_enabled() or vehicle_model_mode != 0) and self._vehicle_shaders:
             view_pos = rl.ffi.new("float[]", [float(camera.position.x), float(camera.position.y), float(camera.position.z)])
             for vehicle_shader, view_loc in self._vehicle_shaders:
                 if view_loc >= 0:
@@ -4182,8 +4221,7 @@ class ClusterUiRenderer:
                     self._draw_radar_point(point)
             self._profile_add("draw_scene.radar_points", profile_stage)
             profile_stage = self._profile_start()
-            for vehicle in scene.vehicles:
-                self._draw_vehicle(vehicle)
+            self._draw_scene_vehicles(scene.vehicles, vehicle_model_mode)
             self._profile_add("draw_scene.vehicles", profile_stage)
         finally:
             rl.rl_pop_matrix()
@@ -4488,6 +4526,51 @@ class ClusterUiRenderer:
         while len(self._triangle_strip_point_cache) > TRIANGLE_STRIP_POINT_CACHE_LIMIT:
             self._triangle_strip_point_cache.popitem(last=False)
         return points, point_count
+
+    def _draw_scene_vehicles(self, vehicles, mode: int) -> None:
+        if mode == 0:
+            for vehicle in vehicles:
+                self._draw_vehicle(vehicle)
+            return
+        shapes = plan_vehicle_shapes(vehicles, mode, self._vehicle_model is not None)
+        for vehicle, shape in zip(vehicles, shapes):
+            if shape == VEHICLE_SHAPE_CAR_MODEL:
+                self._draw_vehicle_car_model(vehicle)
+            else:
+                self._draw_vehicle(vehicle)
+
+    def _draw_vehicle_car_model(self, vehicle: VehicleBox) -> None:
+        if self._car_model is None:
+            self._draw_vehicle(vehicle)
+            return
+        self._draw_vehicle_shadow(vehicle)
+        yaw_deg = math.degrees(math.atan2(-vehicle.forward_x, vehicle.forward_y))
+        position = rl.Vector3(vehicle.center.x, vehicle.center.y, 0.035)
+        rotation_axis = rl.Vector3(0.0, 0.0, 1.0)
+        factor = 1.0 if vehicle.primary or vehicle.cut_in else SIDE_VEHICLE_MODEL_SCALE
+        scale = rl.Vector3(vehicle.width_m * factor, vehicle.length_m * factor, vehicle.height_m * factor)
+        body_rgb = tuple(vehicle.body_color[:3])
+        warning = None
+        if vehicle.cut_in:
+            warning = VEHICLE_CUTIN_TINT
+        elif body_rgb in (tuple(RED), tuple(AMBER)):
+            warning = body_rgb  # oncoming / crossing traffic keeps its warning colour
+        paint = self._car_model_paint
+        if paint is not None:
+            shader, loc = paint
+            # Keep the buffer in a local: pyray drops an inline ffi.new temporary before the C call reads it.
+            value = rl.ffi.new("float[]", [0.0, 0.0, 0.0, 0.0] if warning is None else [c / 255.0 for c in warning[:3]] + [1.0])
+            rl.set_shader_value(shader, loc, value, rl.ShaderUniformDataType.SHADER_UNIFORM_VEC4)
+            ghost = (warning is None and not vehicle.primary and not vehicle.cut_in
+                     and vehicle.confidence < SIDE_VEHICLE_MODEL_MIN_CONFIDENCE)
+            tint = rl_color(CLEAN_GHOST_TINT if ghost else WHITE)
+        else:
+            tint = rl_color(warning if warning is not None else WHITE)  # unlit fallback: multiply
+        try:
+            rl.rl_disable_backface_culling()
+            rl.draw_model_ex(self._car_model, position, rotation_axis, yaw_deg, scale, tint)
+        finally:
+            rl.rl_enable_backface_culling()
 
     def _draw_vehicle(self, vehicle: VehicleBox) -> None:
         source_marker = vehicle.source.startswith("modelV2") or vehicle.source in ("radarState", "radarPoint", "cornerRadar")

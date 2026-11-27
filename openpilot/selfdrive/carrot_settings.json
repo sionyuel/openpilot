@@ -631,7 +631,8 @@
               "params": [
                 "ClusterHudRadarInfo",
                 "ClusterHudRadarDisplay",
-                "ClusterHudRadarSourceColor"
+                "ClusterHudRadarSourceColor",
+                "ClusterHudVehicleModels"
               ]
             },
             {
@@ -4869,6 +4870,37 @@
       "max": 1,
       "default": 0,
       "unit": 1
+    },
+    {
+      "group": "외부 HUD",
+      "name": "ClusterHudVehicleModels",
+      "title": "외부 HUD 차량 모양(0)",
+      "descr": "0: 기본(상자·표식)\n1: 차 모양 3D 모델\n변경 사항은 실행 중인 HUD에 자동으로 적용됩니다.",
+      "egroup": "CLUSTER HUD",
+      "etitle": "External HUD Vehicle Shapes(0)",
+      "edescr": "0: Default (boxes / markers)\n1: 3D car models\nChanges apply automatically while the HUD is running.",
+      "cgroup": "外部 HUD",
+      "ctitle": "外部 HUD 车辆外形(0)",
+      "cdescr": "0: 默认(方块·标记)\n1: 车辆3D模型\n更改会自动应用到运行中的 HUD。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "기본(상자·표식)",
+          "차 모양"
+        ],
+        "en": [
+          "Default (boxes / markers)",
+          "Car models"
+        ],
+        "zh": [
+          "默认(方块·标记)",
+          "车辆模型"
+        ]
+      }
     },
     {
       "group": "외부 HUD",

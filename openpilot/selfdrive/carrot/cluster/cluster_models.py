@@ -414,6 +414,7 @@ class ClusterUiState:
     radar_info_mode: int = 4
     radar_display_mode: int = 0
     radar_source_color_mode: int = 0
+    vehicle_model_mode: int = 0
     route_overlay: RouteOverlay | None = None
     live_debug: LiveDebugInfo | None = None
     debug_plot: DebugPlotSnapshot | None = None

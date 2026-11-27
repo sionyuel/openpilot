@@ -54,12 +54,15 @@ def review_state(distance: float, camera_mode: int = 0, *, lead_present: bool = 
     )
 
 
-def render_review(output: Path) -> None:
+def render_review(output: Path, vehicle_model_mode: int = 0, only: tuple[str, ...] = ()) -> None:
     output.mkdir(parents=True, exist_ok=True)
     renderer = ReviewRenderer()
     report = []
 
     def capture(name, state):
+        if only and name not in only:
+            return None
+        state = replace(state, vehicle_model_mode=vehicle_model_mode)
         # Warm the renderer's normal caches, then capture the actual production draw.
         renderer.render_to_png_bytes(state)
         renderer.metric_draws.clear()
@@ -78,11 +81,14 @@ def render_review(output: Path) -> None:
                 for row, distance in enumerate((20.0, 80.0, 150.0, 220.0)):
                     name = f"{theme}-{view}-{int(distance):03d}m"
                     path = capture(name, review_state(distance, mode))
+                    if path is None:
+                        continue
                     top = row * (renderer.height + 28)
                     draw.text((12, top + 6), f"SYNTHETIC / {theme} / {view} / L1 {distance:.0f} m", fill="white")
                     with Image.open(path) as frame:
                         sheet.paste(frame, (0, top + 28))
-                sheet.save(output / f"{theme}-{view}-comparison.png")
+                if not only:
+                    sheet.save(output / f"{theme}-{view}-comparison.png")
 
         renderer.set_theme_mode("dark")
         capture("no-lead-one", review_state(150.0, lead_present=False))
@@ -94,14 +100,17 @@ def render_review(output: Path) -> None:
     finally:
         renderer.close()
     (output / "metrics.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"Rendered {len(report)} synthetic frames and 8 comparison sheets to {output}")
+    print(f"Rendered {len(report)} synthetic frames{'' if only else ' and 8 comparison sheets'} to {output}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("build/cluster_lead_labels"))
+    parser.add_argument("--vehicle-model-mode", type=int, choices=(0, 1), default=0)
+    parser.add_argument("--only", action="append", default=[], help="Frame name to capture; repeatable or comma list")
     args = parser.parse_args()
-    render_review(args.output)
+    only = tuple(name for value in args.only for name in value.split(",") if name)
+    render_review(args.output, args.vehicle_model_mode, only)
 
 
 if __name__ == "__main__":

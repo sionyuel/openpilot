@@ -28,6 +28,7 @@ from cluster_config import (
     CLUSTER_RADAR_DISPLAY_PARAM,
     CLUSTER_RADAR_INFO_PARAM,
     CLUSTER_RADAR_SOURCE_COLOR_PARAM,
+    CLUSTER_VEHICLE_MODEL_MODE_PARAM,
     CLUSTER_SCREEN_MODE_DEFAULT,
     CLUSTER_SCREEN_MODE_DEBUG,
     CLUSTER_SCREEN_MODE_DEBUG_GRAPH,
@@ -45,6 +46,7 @@ from cluster_config import (
     normalize_cluster_radar_display_mode,
     normalize_cluster_radar_info_mode,
     normalize_cluster_radar_source_color_mode,
+    normalize_cluster_vehicle_model_mode,
     normalize_cluster_screen_mode,
     normalize_cluster_theme_mode,
     resolved_usb_h264_bitrate,
@@ -493,6 +495,30 @@ class ClusterRadarSourceColorParamReader:
             return 0
 
 
+class ClusterVehicleModelModeParamReader:
+    def __init__(self) -> None:
+        self._params = None
+        try:
+            from openpilot.common.params import Params
+
+            self._params = Params()
+        except Exception:
+            pass
+
+    def read(self) -> int:
+        if self._params is None:
+            return 0
+        try:
+            value = self._params.get(CLUSTER_VEHICLE_MODEL_MODE_PARAM)
+            if value is None:
+                return 0
+            if isinstance(value, bytes):
+                value = value.decode("utf-8", "ignore")
+            return normalize_cluster_vehicle_model_mode(value)
+        except Exception:
+            return 0
+
+
 class ClusterHudModeParamReader:
     def __init__(self) -> None:
         self._params = None
@@ -842,6 +868,8 @@ def run_demo(
     active_radar_display_mode = radar_display_param_reader.read()
     radar_source_color_param_reader = ClusterRadarSourceColorParamReader()
     active_radar_source_color_mode = radar_source_color_param_reader.read()
+    vehicle_model_param_reader = ClusterVehicleModelModeParamReader()
+    active_vehicle_model_mode = vehicle_model_param_reader.read()
     hud_mode_param_reader = ClusterHudModeParamReader() if hud_mode_watch is not None else None
     hud_encoder_param_reader = ClusterHudEncoderParamReader() if hud_encoder_watch is not None else None
     hud_debug_param_reader = ClusterHudOutputGateParamReader() if hud_mode_watch is not None or input_mode == "live" else None
@@ -871,6 +899,7 @@ def run_demo(
         f"{CLUSTER_RADAR_SOURCE_COLOR_PARAM} initial: {active_radar_source_color_mode}",
         flush=True,
     )
+    print(f"{CLUSTER_VEHICLE_MODEL_MODE_PARAM} initial: {active_vehicle_model_mode}", flush=True)
     renderer.set_profile_enabled(profile_render)
     git_status_provider = GitBranchStatusProvider(Path(__file__).resolve().parent)
     network_address_provider = NetworkAddressProvider()
@@ -1268,6 +1297,14 @@ def run_demo(
                         flush=True,
                     )
                     active_radar_source_color_mode = next_radar_source_color_mode
+                next_vehicle_model_mode = vehicle_model_param_reader.read()
+                if next_vehicle_model_mode != active_vehicle_model_mode:
+                    print(
+                        f"{CLUSTER_VEHICLE_MODEL_MODE_PARAM} updated: "
+                        f"{active_vehicle_model_mode} -> {next_vehicle_model_mode}",
+                        flush=True,
+                    )
+                    active_vehicle_model_mode = next_vehicle_model_mode
                 next_radar_param_read = now + RADAR_PARAM_POLL_SECONDS
             if (
                 now >= next_hud_mode_param_read
@@ -1578,6 +1615,7 @@ def run_demo(
                 radar_info_mode=active_radar_info_mode,
                 radar_display_mode=active_radar_display_mode,
                 radar_source_color_mode=active_radar_source_color_mode,
+                vehicle_model_mode=active_vehicle_model_mode,
                 camera_view_mode=active_camera_view_mode,
                 center_clock_text=center_clock_text,
                 git_status=git_status_provider.status(),

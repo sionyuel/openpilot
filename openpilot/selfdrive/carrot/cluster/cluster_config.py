@@ -61,6 +61,7 @@ CLUSTER_THEME_PARAM = "ClusterHudTheme"
 CLUSTER_RADAR_INFO_PARAM = "ClusterHudRadarInfo"
 CLUSTER_RADAR_DISPLAY_PARAM = "ClusterHudRadarDisplay"
 CLUSTER_RADAR_SOURCE_COLOR_PARAM = "ClusterHudRadarSourceColor"
+CLUSTER_VEHICLE_MODEL_MODE_PARAM = "ClusterHudVehicleModels"
 CLUSTER_CAMERA_VIEW_MODE_DEFAULT = 0
 CLUSTER_CAMERA_VIEW_MODE_EGO_BOTTOM = 1
 CLUSTER_CAMERA_VIEW_MODE_ROAD_CAMERA = 2
@@ -93,6 +94,8 @@ CLUSTER_RADAR_DISPLAY_MERGED = 0
 CLUSTER_RADAR_DISPLAY_DETAIL = 1
 CLUSTER_RADAR_SOURCE_COLOR_DEFAULT = 0
 CLUSTER_RADAR_SOURCE_COLOR_BY_SOURCE = 1
+CLUSTER_VEHICLE_MODEL_MODE_OFF = 0
+CLUSTER_VEHICLE_MODEL_MODE_CAR = 1
 SHOW_PLOT_MODE_PARAM = "ShowPlotMode"
 AUTO_DARK_START_HOUR = 18
 AUTO_LIGHT_START_HOUR = 6
@@ -498,6 +501,16 @@ def normalize_cluster_radar_source_color_mode(value: object) -> int:
     if mode == CLUSTER_RADAR_SOURCE_COLOR_BY_SOURCE:
         return CLUSTER_RADAR_SOURCE_COLOR_BY_SOURCE
     return CLUSTER_RADAR_SOURCE_COLOR_DEFAULT
+
+
+def normalize_cluster_vehicle_model_mode(value: object) -> int:
+    try:
+        mode = int(value.strip()) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError):
+        return CLUSTER_VEHICLE_MODEL_MODE_OFF
+    if mode == CLUSTER_VEHICLE_MODEL_MODE_CAR:
+        return CLUSTER_VEHICLE_MODEL_MODE_CAR
+    return CLUSTER_VEHICLE_MODEL_MODE_OFF
 
 
 def current_cluster_theme(mode: object = "auto", now: float | None = None) -> ClusterTheme:
