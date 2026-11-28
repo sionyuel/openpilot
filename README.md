@@ -1,3 +1,16 @@
+# 이온파일럿 (ionpilot)
+
+이온파일럿은 [당근파일럿(carrotpilot)](https://github.com/ajouatom/openpilot)을 개인이 포크한 저장소입니다. 아이오닉 9에서 쓰려고 고친 것만 이 `ionpilot` 브랜치에 담습니다.
+
+- 원본: [ajouatom/openpilot](https://github.com/ajouatom/openpilot) `carrot-wip` 브랜치. 원본의 [MIT 라이선스](LICENSE)를 그대로 따릅니다.
+- 원본에 더한 것: 외부 HUD(cluster)에서 앞차 · 옆차를 차 모양 3D 모델로 그리는 설정.
+- 설치 주소(comma 장치의 custom software 입력): `sionyuel/ionpilot`
+- 현대자동차 · 기아 · comma.ai · 당근파일럿 개발자와 무관한 개인 프로젝트입니다. 쓰는 사람이 스스로 책임지고, 운전자는 늘 차를 바로 제어할 수 있어야 합니다.
+
+아래는 원본 당근파일럿 README입니다.
+
+---
+
 # carrotpilot
 
 [한국어](#한국어) · [English](#english) · [简体中文](#简体中文)
